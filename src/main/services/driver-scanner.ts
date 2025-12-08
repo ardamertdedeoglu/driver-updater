@@ -1,6 +1,6 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { Driver, DriverCategory, ParsedHardwareId } from '../../shared/types';
+import { Driver, DriverCategory, DriverStoreEntry, ParsedHardwareId } from '../../shared/types';
 import { VENDORS, DEVICE_CLASSES, PS_SCRIPTS } from '../../shared/constants';
 
 const execAsync = promisify(exec);
@@ -41,8 +41,11 @@ export class DriverScanner {
         .map((d: any, index: number) => this.mapToDriver(d, index))
         .sort((a, b) => a.deviceName.localeCompare(b.deviceName));
       
-      console.log('DriverScanner: Returning', mappedDrivers.length, 'mapped drivers');
-      return mappedDrivers;
+      // Remove duplicates based on deviceName + version + hardwareId
+      const uniqueDrivers = this.removeDuplicates(mappedDrivers);
+      
+      console.log('DriverScanner: Returning', uniqueDrivers.length, 'unique drivers (filtered from', mappedDrivers.length, ')');
+      return uniqueDrivers;
     } catch (error) {
       console.error('DriverScanner: Error scanning drivers:', error);
       throw new Error('Sürücüler taranırken hata oluştu');
@@ -272,5 +275,190 @@ export class DriverScanner {
     } catch {
       return [];
     }
+  }
+
+  /**
+   * Remove duplicate drivers based on deviceName + version + hardwareId
+   */
+  private removeDuplicates(drivers: Driver[]): Driver[] {
+    const seen = new Map<string, Driver>();
+    
+    for (const driver of drivers) {
+      // Create a unique key based on device name, version, and hardware ID
+      const key = `${driver.deviceName.toLowerCase().trim()}|${driver.version}|${driver.hardwareId}`;
+      
+      // Also check for duplicates with just name and version (some may have slightly different hardware IDs)
+      const nameVersionKey = `${driver.deviceName.toLowerCase().trim()}|${driver.version}`;
+      
+      // If we haven't seen this exact driver, add it
+      if (!seen.has(key) && !seen.has(nameVersionKey)) {
+        seen.set(key, driver);
+        seen.set(nameVersionKey, driver);
+      }
+    }
+    
+    // Return unique drivers (get unique values from the map)
+    const uniqueDrivers: Driver[] = [];
+    const addedKeys = new Set<string>();
+    
+    for (const driver of drivers) {
+      const key = `${driver.deviceName.toLowerCase().trim()}|${driver.version}|${driver.hardwareId}`;
+      if (!addedKeys.has(key)) {
+        const savedDriver = seen.get(key);
+        if (savedDriver) {
+          uniqueDrivers.push(savedDriver);
+          addedKeys.add(key);
+        }
+      }
+    }
+    
+    return uniqueDrivers;
+  }
+
+  /**
+   * Scan Driver Store using DISM (requires admin)
+   * This returns ALL drivers in the store, including old/unused versions
+   */
+  async scanDriverStore(): Promise<DriverStoreEntry[]> {
+    console.log('DriverScanner: Starting Driver Store scan with DISM...');
+    try {
+      // Use DISM to get all drivers - requires admin
+      const { stdout, stderr } = await execAsync(
+        'dism /online /get-drivers /all',
+        {
+          encoding: 'utf-8',
+          maxBuffer: 20 * 1024 * 1024, // 20MB buffer for large output
+          timeout: 60000, // 1 minute timeout
+        }
+      );
+
+      if (stderr && !stderr.includes('successfully')) {
+        console.error('DriverScanner DISM stderr:', stderr);
+      }
+
+      const entries = this.parseDismOutput(stdout);
+      console.log('DriverScanner: Found', entries.length, 'drivers in Driver Store');
+      return entries;
+    } catch (error) {
+      console.error('DriverScanner: Error scanning Driver Store:', error);
+      // Check if it's an admin error
+      if (error instanceof Error && error.message.includes('740')) {
+        throw new Error('Driver Store taraması için yönetici yetkileri gerekli');
+      }
+      throw new Error('Driver Store taranırken hata oluştu');
+    }
+  }
+
+  /**
+   * Parse DISM output to extract driver information
+   */
+  private parseDismOutput(output: string): DriverStoreEntry[] {
+    const entries: DriverStoreEntry[] = [];
+    const lines = output.split('\n');
+    
+    let currentDriver: Partial<DriverStoreEntry> | null = null;
+    
+    for (const line of lines) {
+      const trimmedLine = line.trim();
+      
+      // New driver entry starts with "Published Name"
+      if (trimmedLine.startsWith('Published Name') || trimmedLine.startsWith('Yayınlanan Ad')) {
+        // Save previous driver if exists
+        if (currentDriver && currentDriver.infName) {
+          entries.push(this.finalizeDriverStoreEntry(currentDriver));
+        }
+        currentDriver = {
+          id: `store-${entries.length}`,
+          isInbox: false,
+        };
+        const value = this.extractDismValue(trimmedLine);
+        if (value) currentDriver.infName = value;
+      }
+      else if (currentDriver) {
+        if (trimmedLine.startsWith('Original File Name') || trimmedLine.startsWith('Özgün Dosya Adı')) {
+          // We already have infName from Published Name
+        }
+        else if (trimmedLine.startsWith('Inbox') || trimmedLine.startsWith('Gelen Kutusu')) {
+          const value = this.extractDismValue(trimmedLine);
+          currentDriver.isInbox = value?.toLowerCase() === 'yes' || value?.toLowerCase() === 'evet';
+        }
+        else if (trimmedLine.startsWith('Class Name') || trimmedLine.startsWith('Sınıf Adı')) {
+          currentDriver.className = this.extractDismValue(trimmedLine) || 'Unknown';
+        }
+        else if (trimmedLine.startsWith('Provider Name') || trimmedLine.startsWith('Sağlayıcı Adı')) {
+          currentDriver.provider = this.extractDismValue(trimmedLine) || 'Unknown';
+        }
+        else if (trimmedLine.startsWith('Date') || trimmedLine.startsWith('Tarih')) {
+          currentDriver.date = this.extractDismValue(trimmedLine) || '';
+        }
+        else if (trimmedLine.startsWith('Version') || trimmedLine.startsWith('Sürüm')) {
+          currentDriver.version = this.extractDismValue(trimmedLine) || '';
+        }
+      }
+    }
+    
+    // Don't forget the last driver
+    if (currentDriver && currentDriver.infName) {
+      entries.push(this.finalizeDriverStoreEntry(currentDriver));
+    }
+    
+    // Sort by provider name, then by class
+    return entries.sort((a, b) => {
+      const providerCompare = a.provider.localeCompare(b.provider);
+      if (providerCompare !== 0) return providerCompare;
+      return a.className.localeCompare(b.className);
+    });
+  }
+
+  /**
+   * Extract value from DISM line (after the colon)
+   */
+  private extractDismValue(line: string): string | null {
+    const colonIndex = line.indexOf(':');
+    if (colonIndex === -1) return null;
+    return line.substring(colonIndex + 1).trim();
+  }
+
+  /**
+   * Finalize a driver store entry with defaults
+   */
+  private finalizeDriverStoreEntry(partial: Partial<DriverStoreEntry>): DriverStoreEntry {
+    return {
+      id: partial.id || `store-${Date.now()}`,
+      infName: partial.infName || 'unknown.inf',
+      className: partial.className || 'Unknown',
+      provider: partial.provider || 'Unknown',
+      date: partial.date || '',
+      version: partial.version || '',
+      isInbox: partial.isInbox || false,
+    };
+  }
+
+  /**
+   * Get Driver Store statistics
+   */
+  async getDriverStoreStats(): Promise<{
+    total: number;
+    inbox: number;
+    thirdParty: number;
+    byProvider: Record<string, number>;
+    byClass: Record<string, number>;
+  }> {
+    const entries = await this.scanDriverStore();
+    
+    const stats = {
+      total: entries.length,
+      inbox: entries.filter(e => e.isInbox).length,
+      thirdParty: entries.filter(e => !e.isInbox).length,
+      byProvider: {} as Record<string, number>,
+      byClass: {} as Record<string, number>,
+    };
+    
+    for (const entry of entries) {
+      stats.byProvider[entry.provider] = (stats.byProvider[entry.provider] || 0) + 1;
+      stats.byClass[entry.className] = (stats.byClass[entry.className] || 0) + 1;
+    }
+    
+    return stats;
   }
 }

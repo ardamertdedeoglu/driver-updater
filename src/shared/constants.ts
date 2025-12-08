@@ -109,6 +109,25 @@ export const PS_SCRIPTS = {
     'Where-Object { $_.Status -eq "Error" } | ' +
     'Select-Object FriendlyName, InstanceId, Status, Problem | ' +
     'ConvertTo-Json',
+  
+  // DISM command to get all drivers from Driver Store
+  getDriverStore:
+    '$output = dism /online /get-drivers /all /format:table 2>&1; ' +
+    '$lines = $output -split "`n" | Where-Object { $_ -match "oem\\d+\\.inf" }; ' +
+    '$drivers = @(); ' +
+    'foreach ($line in $lines) { ' +
+    '  $parts = $line -split "\\s{2,}"; ' +
+    '  if ($parts.Count -ge 4) { ' +
+    '    $drivers += @{ ' +
+    '      InfName = $parts[0].Trim(); ' +
+    '      ClassName = $parts[1].Trim(); ' +
+    '      Provider = $parts[2].Trim(); ' +
+    '      Date = $parts[3].Trim(); ' +
+    '      Version = if ($parts.Count -ge 5) { $parts[4].Trim() } else { "" } ' +
+    '    } ' +
+    '  } ' +
+    '}; ' +
+    '$drivers | ConvertTo-Json -Depth 3',
 };
 
 // ==================== Installation ====================

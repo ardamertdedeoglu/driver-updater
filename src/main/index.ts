@@ -33,6 +33,7 @@ function createWindow(): void {
     },
     backgroundColor: '#11111b',
     show: false,
+    autoHideMenuBar: true,
   });
 
   // Load the app

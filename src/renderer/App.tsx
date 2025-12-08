@@ -6,7 +6,7 @@ import { UpdatesPage } from './components/UpdatesPage';
 import { BackupPage } from './components/BackupPage';
 import { SettingsPage } from './components/SettingsPage';
 import { AdminWarning } from './components/AdminWarning';
-import type { Tab, Driver, DriverUpdate, InstallationProgress } from '../shared/types';
+import type { Tab, Driver, DriverUpdate, InstallationProgress, DriverStoreEntry, WindowsUpdateResult } from '../shared/types';
 
 // Electron API interface
 declare global {
@@ -26,6 +26,14 @@ declare global {
       restartAsAdmin: () => Promise<void>;
       getRestorePoints: () => Promise<any[]>;
       getAppVersion: () => Promise<string>;
+      // Driver Store (DISM)
+      scanDriverStore: () => Promise<DriverStoreEntry[]>;
+      getDriverStoreStats: () => Promise<any>;
+      // Windows Update
+      checkWindowsUpdates: () => Promise<WindowsUpdateResult>;
+      installWindowsUpdate: (updateId: string) => Promise<{ success: boolean; error?: string }>;
+      installAllWindowsUpdates: () => Promise<{ success: boolean; installed: number; failed: number; error?: string }>;
+      getWindowsUpdateHistory: () => Promise<any[]>;
     };
   }
 }
@@ -137,6 +145,7 @@ function App() {
             drivers={drivers}
             isLoading={isLoading}
             onRefresh={loadDrivers}
+            isAdmin={isAdmin}
           />
         );
       case 'updates':

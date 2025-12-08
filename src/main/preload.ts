@@ -33,4 +33,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // App info
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  
+  // Driver Store (DISM)
+  scanDriverStore: () => ipcRenderer.invoke('scan-driver-store'),
+  getDriverStoreStats: () => ipcRenderer.invoke('get-driver-store-stats'),
+  
+  // Windows Update
+  checkWindowsUpdates: () => ipcRenderer.invoke('check-windows-updates'),
+  installWindowsUpdate: (updateId: string) => ipcRenderer.invoke('install-windows-update', updateId),
+  installAllWindowsUpdates: () => ipcRenderer.invoke('install-all-windows-updates'),
+  getWindowsUpdateHistory: () => ipcRenderer.invoke('get-windows-update-history'),
+  
+  // Runtime Updates (Java, VC++, .NET, XNA, etc.)
+  scanRuntimeUpdates: () => ipcRenderer.invoke('scan-runtime-updates'),
+  installRuntimeUpdate: (update: any) => ipcRenderer.invoke('install-runtime-update', update),
 });

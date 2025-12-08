@@ -14,6 +14,71 @@ export interface Driver {
   infName?: string;
 }
 
+// Driver Store entry from DISM
+export interface DriverStoreEntry {
+  id: string;
+  infName: string;
+  className: string;
+  provider: string;
+  date: string;
+  version: string;
+  isInbox: boolean; // Windows built-in driver
+}
+
+// ==================== Runtime/Framework Types ====================
+
+export type RuntimeCategory = 'java' | 'dotnet' | 'vcredist' | 'directx' | 'xna' | 'other';
+
+export interface RuntimeInfo {
+  id: string;
+  name: string;
+  category: RuntimeCategory;
+  currentVersion: string;
+  installedPath?: string;
+  is64Bit: boolean;
+}
+
+export interface RuntimeUpdate {
+  id: string;
+  name: string;
+  category: RuntimeCategory;
+  currentVersion: string;
+  availableVersion: string;
+  downloadUrl: string;
+  fileSize: number;
+  releaseDate: string;
+  description: string;
+  is64Bit: boolean;
+  icon: string;
+}
+
+export interface RuntimeScanResult {
+  installed: RuntimeInfo[];
+  updates: RuntimeUpdate[];
+}
+
+// Windows Update driver entry
+export interface WindowsDriverUpdate {
+  updateId: string;
+  title: string;
+  description: string;
+  driverClass: string;
+  driverManufacturer: string;
+  driverModel: string;
+  driverProvider: string;
+  driverVerDate: string;
+  isMandatory: boolean;
+  isDownloaded: boolean;
+  maxDownloadSize: number;
+  version: string;
+}
+
+export interface WindowsUpdateResult {
+  success: boolean;
+  updates: WindowsDriverUpdate[];
+  error?: string;
+}
+
 export type DriverCategory = 
   | 'gpu'
   | 'cpu'

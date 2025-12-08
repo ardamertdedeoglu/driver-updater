@@ -4,6 +4,8 @@ import { SecurityService } from './services/security-service';
 import { BackupService } from './services/backup-service';
 import { InstallerService } from './services/installer-service';
 import { UpdateChecker } from './services/update-checker';
+import { WindowsUpdateService } from './services/windows-update-service';
+import { RuntimeUpdatesService } from './services/runtime-updates-service';
 import { DriverDatabase } from '../database/db';
 
 const driverScanner = new DriverScanner();
@@ -11,6 +13,8 @@ const securityService = new SecurityService();
 const backupService = new BackupService();
 const installerService = new InstallerService(securityService, backupService);
 const updateChecker = new UpdateChecker();
+const windowsUpdateService = new WindowsUpdateService();
+const runtimeUpdatesService = new RuntimeUpdatesService();
 
 export function registerIpcHandlers(ipcMain: IpcMain): void {
   // ==================== Driver Scanning ====================
@@ -133,5 +137,83 @@ export function registerIpcHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle('get-app-version', () => {
     return app.getVersion();
+  });
+
+  // ==================== Driver Store (DISM) ====================
+
+  ipcMain.handle('scan-driver-store', async () => {
+    try {
+      return await driverScanner.scanDriverStore();
+    } catch (error) {
+      console.error('Error scanning driver store:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('get-driver-store-stats', async () => {
+    try {
+      return await driverScanner.getDriverStoreStats();
+    } catch (error) {
+      console.error('Error getting driver store stats:', error);
+      throw error;
+    }
+  });
+
+  // ==================== Windows Update ====================
+
+  ipcMain.handle('check-windows-updates', async () => {
+    try {
+      return await windowsUpdateService.checkForDriverUpdates();
+    } catch (error) {
+      console.error('Error checking Windows updates:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('install-windows-update', async (_event, updateId: string) => {
+    try {
+      return await windowsUpdateService.installUpdate(updateId);
+    } catch (error) {
+      console.error('Error installing Windows update:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('install-all-windows-updates', async () => {
+    try {
+      return await windowsUpdateService.installAllDriverUpdates();
+    } catch (error) {
+      console.error('Error installing all Windows updates:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('get-windows-update-history', async () => {
+    try {
+      return await windowsUpdateService.getDriverUpdateHistory();
+    } catch (error) {
+      console.error('Error getting Windows update history:', error);
+      throw error;
+    }
+  });
+
+  // ==================== Runtime Updates (Java, VC++, .NET, XNA) ====================
+
+  ipcMain.handle('scan-runtime-updates', async () => {
+    try {
+      return await runtimeUpdatesService.scanAndCheckUpdates();
+    } catch (error) {
+      console.error('Error scanning runtime updates:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('install-runtime-update', async (_event, update: any) => {
+    try {
+      return await runtimeUpdatesService.installUpdate(update);
+    } catch (error) {
+      console.error('Error installing runtime update:', error);
+      throw error;
+    }
   });
 }
